@@ -252,9 +252,6 @@ class Game:
         if self.scenario.elevator_only and facility.kind != "elevator":
             self._fail("ELEVATOR REQUIRED")
             return
-        if facility.kind == "escalator" and self.scenario.escalator_forbidden:
-            self._fail("LUGGAGE: ESCALATOR BLOCKED")
-            return
 
         self.state = State.PLAYING
         if facility.kind == "stairs":

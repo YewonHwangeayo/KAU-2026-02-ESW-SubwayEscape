@@ -44,7 +44,7 @@ class RuleTests(unittest.TestCase):
                 with self.subTest(scenario=scenario, difficulty=difficulty):
                     game = start(scenario, difficulty)
                     self.assertIs(game.state, State.PLAYING)
-                    limits = (90, 60, 45) if scenario == "toilet" else (150, 120, 90)
+                    limits = (60, 45, 30) if scenario == "toilet" else (90, 60, 30)
                     self.assertEqual(game.time_left, limits[difficulty])
 
     def test_spike_visibility_and_collision_on_each_floor(self):
@@ -191,8 +191,13 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(senior.hp, 95)
         luggage = start("luggage")
         ride(luggage, 490)
-        self.assertIs(luggage.state, State.GAME_OVER)
-        self.assertIn("ESCALATOR", luggage.failure)
+        self.assertIs(luggage.state, State.PLAYING)
+        self.assertEqual((luggage.floor, luggage.hp), (1, 100))
+        ride(luggage, 520)
+        self.assertIs(luggage.state, State.PLAYING)
+        self.assertEqual((luggage.floor, luggage.hp), (2, 100))
+        use(luggage, 430)
+        self.assertIs(luggage.state, State.CLEAR)
 
     def test_wc_required_without_timer_reset(self):
         for visit in (False, True):
@@ -221,11 +226,11 @@ class RuleTests(unittest.TestCase):
     def test_timer_pause_expiry_and_retry(self):
         game = Game()
         game.update(100)
-        self.assertEqual(game.time_left, 120)
+        self.assertEqual(game.time_left, 60)
         game = start()
         use(game, 260)
         game.update(121)
-        self.assertEqual(game.time_left, 120)
+        self.assertEqual(game.time_left, 60)
         press(game, B)
         game.time_left = 0.5
         game.update(1)
@@ -234,9 +239,9 @@ class RuleTests(unittest.TestCase):
         game.update(100)
         press(game, A)
         self.assertIs(game.state, State.INTRO)
-        self.assertEqual(game.time_left, 120)
+        self.assertEqual(game.time_left, 60)
         game.update(30)
-        self.assertEqual(game.time_left, 120)
+        self.assertEqual(game.time_left, 60)
 
     def test_render_all_states_without_simulation_mutation(self):
         game = start()

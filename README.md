@@ -27,7 +27,7 @@
 | 상황 | 시설 및 목표 |
 | --- | --- |
 | 일반 | 계단, 상행 에스컬레이터, 엘리베이터를 이용해 탈출 |
-| 캐리어 | 계단 이용 시 체력 30 감소. 에스컬레이터 이용 시 게임 종료 |
+| 캐리어 | 계단 이용 시 체력 30 감소. 상행 에스컬레이터와 엘리베이터 이용 가능 |
 | 유모차 | 엘리베이터만 이용 가능. 전 층에서 가시 비활성화 |
 | 노인 | 계단 이용 시 체력 30, 에스컬레이터 이용 시 체력 5 감소 |
 | 다리 불편 | 엘리베이터만 이용 가능. 전 층에서 가시 비활성화 |
@@ -43,23 +43,13 @@
 
 | 장치 | 역할 |
 | --- | --- |
-| Mac과 키보드 | 게임 개발 및 시뮬레이터 실행 |
 | Raspberry Pi 5 | LCD 출력과 버튼 입력을 처리할 실행 장치 |
 | ST7789 240×240 SPI LCD | 게임 프레임 표시 |
 | 순간 누름 버튼 6개 | 방향키 4개와 A·B 입력을 GPIO로 전달 |
 
 ### 소프트웨어
 
-Python 3.10 이상으로 게임을 작성했습니다. macOS에서는 tkinter로 창과 키 입력을 처리하고, Pillow로 240×240 이미지를 그립니다. Raspberry Pi용 어댑터에서는 Adafruit Blinka로 SPI·GPIO에 접근하고 Adafruit RGB Display 라이브러리로 LCD에 프레임을 전송합니다.
-
-macOS에서 Tk를 지원하는 Python을 사용해 프로젝트 폴더에서 실행합니다.
-
-```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python main.py
-```
+Python으로 게임 상태 관리, 이동과 점프의 물리 계산, 장애물 충돌 판정, 시설 이용 규칙을 구현했습니다. Pillow의 RGB 이미지와 도형 그리기 기능으로 240×240 게임 프레임을 생성하고, Adafruit RGB Display의 ST7789 드라이버를 통해 SPI LCD에 전송합니다. Adafruit Blinka의 board와 digitalio를 사용해 LCD 제어 핀과 버튼 GPIO를 설정하고, spidev로 SPI 통신과 커널 하드웨어 CS를 제어합니다.
 
 Pi 실습 보드의 ST7789 LCD와 GPIO 버튼 실행은 다음과 같습니다.
 
@@ -79,15 +69,17 @@ python pi_main.py --mode lcd-test --seconds 10
 python pi_main.py --mode buttons-test --seconds 20
 ```
 
-진단은 GPIO 점유 정보, GPIO8 핀 기능, SPI 사용 프로세스와 설정을 읽습니다. LCD 테스트는 RGB 색상과 흰 테두리를 출력하고, 버튼 테스트는 A/B/C 및 방향 버튼 상태를 터미널에 표시합니다. 종료는 Ctrl-C이며 SIGTERM도 정리 경로를 실행합니다. 이미 확보한 GPIO와 SPI는 초기화 오류 및 실행 예외에서도 해제하고 백라이트를 끕니다. 강제 종료 SIGKILL이나 전원 차단에서는 Python 정리 코드를 실행할 수 없습니다.
+LCD 출력은 프레임 생성과 하드웨어 전송을 분리하여 구현했습니다. 게임 엔진이 갱신한 상태를 Pillow 이미지로 변환한 뒤, ST7789 드라이버가 LCD로 전송합니다. 첫 프레임 전송 후 D26 백라이트를 켜도록 구성했습니다.
 
-실제 GPIO 점유 원인과 LCD 출력, 버튼 입력, 종료 후 재실행은 Pi에서 확인해야 합니다. 개발 환경에서의 SSH 접속은 인증 실패로 완료하지 못했습니다.
+버튼 입력은 GPIO의 LOW 신호를 논리 버튼으로 변환하고, 누르고 있는 상태와 새로 누른 이벤트를 구분합니다. 좌우 이동에는 지속 입력을, 점프와 시설 선택에는 단발 이벤트를 적용했습니다. 프레임 간 실제 경과 시간은 monotonic()으로 계산하여 이동과 타이머에 반영했습니다.
+
+하드웨어 초기화에서는 각 GPIO의 역할과 핀 이름을 로그로 기록하고 중복 할당을 검사합니다. CE0는 커널 SPI 드라이버가 제어하도록 구성하여 GPIO 중복 요청을 방지했습니다. ExitStack으로 SPI와 GPIO의 정리 작업을 등록하여 프로그램 종료와 예외 발생 시 리소스를 해제하도록 구현했습니다.
 
 ## 4. 주요 기능 및 구현
 
 ### 게임 엔진 구조
 
-프레임마다 입력 어댑터가 눌러 둔 버튼과 이번 프레임에 새로 누른 버튼을 `InputState`로 전달합니다. `Game.update(dt, input_state)`는 경과 시간과 입력으로 게임 상태를 갱신합니다. `render(game)`은 갱신된 상태를 읽어 Pillow 이미지를 만들고, 실행 진입점은 그 이미지를 Tk 창 또는 LCD로 전달합니다.
+프레임마다 입력 어댑터가 눌러 둔 버튼과 이번 프레임에 새로 누른 버튼을 `InputState`로 전달합니다. `Game.update(dt, input_state)`는 경과 시간과 입력으로 게임 상태를 갱신합니다. `render(game)`은 갱신된 상태를 읽어 Pillow 이미지를 만들고, 실행 진입점은 그 이미지를 LCD로 전달합니다.
 
 게임은 타이틀, 상황 선택, 난이도 선택, 목표 안내, 플레이, 시설 선택, 결과를 상태로 관리합니다. 좌우 이동에는 누르고 있는 상태를 사용하고 점프와 시설 선택에는 새로 누른 이벤트를 사용합니다. 타이머는 플레이 상태에서만 흐릅니다.
 
@@ -106,9 +98,9 @@ python pi_main.py --mode buttons-test --seconds 20
 
 | 난이도 | 일반 시간 | 화장실 급함 |
 | --- | --- | --- |
-| EASY | 150초 | 90초 |
-| NORMAL | 120초 | 60초 |
-| HARD | 90초 | 45초 |
+| EASY | 90초 | 60초 |
+| NORMAL | 60초 | 45초 |
+| HARD | 30초 | 30초 |
 
 ### 가시 위에 서 있을 때 페널티가 계속 갱신되는 문제
 
@@ -116,20 +108,21 @@ python pi_main.py --mode buttons-test --seconds 20
 
 ## 6. 코드 구조 설명
 
-### 프로젝트 구조
+### LCD 실행에 사용하는 프로젝트 구조
 
 ```text
 subway_escape/
-├── main.py              # macOS Tk 창 및 프레임 루프
 ├── pi_main.py           # Raspberry Pi LCD 및 GPIO 어댑터
-├── buttons.py           # 공통 입력 상태 및 키보드 이벤트 처리
+├── buttons.py           # 공통 입력 상태 및 버튼 정의
 ├── game.py              # 상태 전환, 물리, 충돌, 시설 규칙
 ├── display.py           # Pillow 화면 렌더러
 ├── config.py            # 화면, 물리, 상황, 난이도 설정
 ├── levels.py            # 층별 맵 크기, 시설, 도착 좌표, 가시 위치
 ├── requirements.txt    # Pillow 의존성
+├── requirements-pi.txt # LCD 및 GPIO 의존성
 ├── tests/
-│   └── test_rules.py    # 메뉴, 완주 경로, 충돌, 타이머, 렌더링 검증
+│   ├── test_rules.py    # 게임 규칙과 렌더링 검증
+│   └── test_pi_hardware.py # 하드웨어 어댑터 모의 검증
 └── README.md
 ```
 
@@ -137,33 +130,36 @@ subway_escape/
 
 | 라이브러리·모듈 | 프로젝트에서의 사용 |
 | --- | --- |
-| `tkinter` | `Tk`로 창을 만들고, `bind`로 키 입력을 받으며, `after`로 다음 프레임을 예약 |
-| `Pillow` | `Image`로 RGB 프레임 생성, `ImageDraw`로 지형과 HUD 그리기, `ImageFont`로 글꼴 설정, `ImageTk`로 Tk에 표시할 이미지 변환 |
+| `Pillow` | `Image`로 RGB 프레임 생성, `ImageDraw`로 지형과 HUD 그리기, `ImageFont`로 글꼴 설정 |
 | `time.monotonic` | 시스템 시각 변경의 영향을 받지 않는 프레임 간 경과 시간 계산 |
 | `dataclasses` / `enum` | 입력·상황·시설 설정을 데이터 클래스로 정의하고, 게임 상태를 열거형으로 관리 |
-| `Adafruit Blinka` | `board.SPI()`로 기본 SPI 버스를 열고, `digitalio`로 버튼 입력과 LCD 제어 핀 설정 |
+| `Adafruit Blinka` | `board`로 핀을 지정하고, `digitalio`로 버튼 입력과 LCD 제어 핀 설정 |
 | `adafruit_rgb_display.st7789` | LCD 크기와 오프셋 등을 설정하고, `lcd.image(...)`로 Pillow 프레임 전송 |
+| `spidev` | `/dev/spidev0.0`을 열어 통신 속도와 SPI 모드를 설정하고 커널 CS를 사용해 데이터 전송 |
+| `contextlib.ExitStack` | 초기화한 하드웨어 리소스의 정리 함수를 등록하고 종료 시 역순으로 실행 |
 | `unittest` | 실행 창 없이 게임 규칙과 렌더링 결과를 자동 검증 |
 
 ### 라이브러리 활용 예시
 
-macOS 프레임 루프에서는 `monotonic()`으로 구한 경과 시간을 게임에 전달하고, Pillow 렌더러가 만든 이미지를 `ImageTk.PhotoImage`로 변환합니다. 아래는 `main.py`의 프레임 갱신 부분입니다.
+Raspberry Pi의 게임 루프에서는 프레임 간 경과 시간과 GPIO에서 읽은 버튼 상태를 게임 엔진에 전달합니다. 이후 Pillow 렌더러가 생성한 프레임을 LCD로 전송합니다. 다음은 게임 모드의 처리 흐름을 요약한 예시입니다.
 
 ```python
 now = monotonic()
-game.update(now - previous, keyboard.snapshot())
+pressed = tuple(button for button in BUTTONS if button in current - held)
+game.update(now - previous, InputState(current & frozenset(BUTTONS), pressed))
+lcd.image(render(game))
+held = current
 previous = now
-photo = ImageTk.PhotoImage(render(game), master=root)
-label.configure(image=photo)
-label.image = photo
-root.after(33, update_screen)
 ```
 
-Raspberry Pi에서는 같은 Pillow 프레임을 LCD로 전송합니다. 아래는 `pi_main.py`에서 사용하는 GPIO 입력 설정과 화면 출력입니다.
+LCD 초기화에는 실습용 보드의 설정을 적용합니다. `spi`는 spidev를 감싼 `KernelSPI` 객체이며, `cs=None`으로 전달하여 CE0의 GPIO 중복 요청을 방지합니다.
 
 ```python
-gpio[button].switch_to_input(pull=digitalio.Pull.UP)
-lcd.image(render(game))
+lcd = st7789.ST7789(
+    spi, cs=None, dc=gpio["dc"], rst=gpio["reset"],
+    width=240, height=240, rotation=180,
+    x_offset=0, y_offset=80, baudrate=24000000,
+)
 ```
 
 자동 테스트는 다음 명령으로 실행합니다.
