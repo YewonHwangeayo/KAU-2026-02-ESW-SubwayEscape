@@ -15,10 +15,11 @@ import subprocess
 from threading import Lock
 from time import monotonic, sleep
 
+import config
 from buttons import A, B, DOWN, LEFT, RIGHT, UP, InputState
 from config import HEIGHT, WIDTH
 from display import render
-from game import Game
+from game import Game, State
 
 LOG = logging.getLogger(__name__)
 BUTTONS = (LEFT, RIGHT, UP, DOWN, A, B)
@@ -251,6 +252,8 @@ def run(args):
     if args.mode == "diagnose":
         diagnose()
         return
+    LOG.info("Running %s; config=%s; difficulty times=%s",
+             Path(__file__).resolve(), Path(config.__file__).resolve(), config.DIFFICULTIES)
     with ExitStack() as stack:
         lcd, gpio = open_hardware(stack, args)
         game = Game()
@@ -273,7 +276,11 @@ def run(args):
                     # 매 프레임 GPIO 입력과 직전 입력의 차이를 구해 새 누름만 이벤트로 전달한다.
                     pressed = tuple(button for button in BUTTONS if button in current - held)
                     # C는 검사 로그에만 사용하고, 실제 게임에는 방향과 A/B 입력만 전달한다.
+                    previous_state = game.state
                     game.update(now - previous, InputState(current & frozenset(BUTTONS), pressed))
+                    if game.state is State.INTRO and previous_state is not State.INTRO:
+                        LOG.info("Run selected: scenario=%s difficulty=%s time_limit=%ss",
+                                 game.scenario.label, game.difficulty, game.time_limit)
                     lcd.image(render(game))
                 held = current
             previous = now
