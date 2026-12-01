@@ -59,21 +59,13 @@ python -m pip install -r requirements-pi.txt
 python pi_main.py
 ```
 
-기본 설정은 교수님이 제공한 `Joystick.py`에 맞춰 240×240, rotation 180, X offset 0, Y offset 80, 24MHz입니다. LCD CS는 CE0(GPIO8), DC는 D25, RESET은 D24, 백라이트는 D26입니다. 방향 버튼은 LEFT D27, RIGHT D23, UP D17, DOWN D22이며 A D5, B D6, C D4를 사용합니다. C는 입력 검사에만 사용합니다. 버튼은 참고 코드와 같이 입력 모드로 설정하며 눌렀을 때 LOW로 읽습니다.
-
-CE0는 `/dev/spidev0.0`의 커널 하드웨어 CS로 제어합니다. GPIO8을 `DigitalInOut`으로 요청하지 않으며 Adafruit LCD 드라이버에는 `cs=None`을 전달합니다. SPI0가 GPIO8을 CE0로 사용하도록 설정되어 있어야 합니다. 이전에 CE0를 다른 핀으로 재할당했다면 실제 SPI 설정을 확인해야 합니다.
-
-```sh
-python pi_main.py --mode diagnose
-python pi_main.py --mode lcd-test --seconds 10
-python pi_main.py --mode buttons-test --seconds 20
-```
+기본 설정은 240×240, rotation 180, X offset 0, Y offset 80, 24MHz입니다. LCD CS는 CE0(GPIO8), DC는 D25, RESET은 D24, 백라이트는 D26입니다. 방향 버튼은 LEFT D27, RIGHT D23, UP D17, DOWN D22이며 A D5, B D6, C D4를 사용합니다. C는 입력 검사에만 사용합니다. 버튼은 참고 코드와 같이 입력 모드로 설정하며 눌렀을 때 LOW로 읽습니다.
 
 LCD 출력은 프레임 생성과 하드웨어 전송을 분리하여 구현했습니다. 게임 엔진이 갱신한 상태를 Pillow 이미지로 변환한 뒤, ST7789 드라이버가 LCD로 전송합니다. 첫 프레임 전송 후 D26 백라이트를 켜도록 구성했습니다.
 
 버튼 입력은 GPIO의 LOW 신호를 논리 버튼으로 변환하고, 누르고 있는 상태와 새로 누른 이벤트를 구분합니다. 좌우 이동에는 지속 입력을, 점프와 시설 선택에는 단발 이벤트를 적용했습니다. 프레임 간 실제 경과 시간은 monotonic()으로 계산하여 이동과 타이머에 반영했습니다.
 
-하드웨어 초기화에서는 각 GPIO의 역할과 핀 이름을 로그로 기록하고 중복 할당을 검사합니다. CE0는 커널 SPI 드라이버가 제어하도록 구성하여 GPIO 중복 요청을 방지했습니다. ExitStack으로 SPI와 GPIO의 정리 작업을 등록하여 프로그램 종료와 예외 발생 시 리소스를 해제하도록 구현했습니다.
+ExitStack으로 SPI와 GPIO의 정리 작업을 등록하여 프로그램 종료 시 리소스를 해제하도록 구현했습니다.
 
 ## 4. 주요 기능 및 구현
 
@@ -152,7 +144,7 @@ held = current
 previous = now
 ```
 
-LCD 초기화에는 실습용 보드의 설정을 적용합니다. `spi`는 spidev를 감싼 `KernelSPI` 객체이며, `cs=None`으로 전달하여 CE0의 GPIO 중복 요청을 방지합니다.
+LCD 초기화에는 해상도, 화면 방향, 오프셋, 통신 속도를 설정합니다. `spi`는 spidev를 감싼 `KernelSPI` 객체입니다.
 
 ```python
 lcd = st7789.ST7789(
@@ -160,10 +152,4 @@ lcd = st7789.ST7789(
     width=240, height=240, rotation=180,
     x_offset=0, y_offset=80, baudrate=24000000,
 )
-```
-
-자동 테스트는 다음 명령으로 실행합니다.
-
-```sh
-python -m unittest discover -s tests
 ```

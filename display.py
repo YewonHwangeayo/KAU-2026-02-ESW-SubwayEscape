@@ -1,4 +1,8 @@
-"""Pillow renderer shared by the simulator and LCD adapter."""
+"""
+이 파일은 240×240 Pillow 이미지를 담당하며, 실행 루프가 프레임을 요청할 때 사용된다.
+게임 상태를 읽어 도형과 글자를 합성한다.
+출력 장치와 게임 규칙을 분리하기 위한 구성이다.
+"""
 
 import math
 
@@ -31,15 +35,30 @@ HEART = ((0, 2), (2, 0), (4, 0), (6, 2), (8, 0), (10, 0),
 
 
 def text(draw, x, y, value, color=WHITE, font=BODY, anchor="mm"):
+    """
+    이 함수는 문자열과 글꼴·정렬을 담당하며, 문구 배치 때 사용된다.
+    ImageDraw.text에 공통 옵션을 전달한다.
+    문구 배치 형식을 일관되게 유지하기 위한 구성이다.
+    """
     draw.text((x, y), value, fill=color, font=font, anchor=anchor, align="center")
 
 
 def clock(seconds):
+    """
+    이 함수는 초 단위 값을 담당하며, 시간 표시 때 사용된다.
+    시간을 올림한 뒤 divmod로 분과 초를 분리한다.
+    남은 시간을 읽기 쉬운 형식으로 표시하기 위한 구성이다.
+    """
     minutes, seconds = divmod(math.ceil(seconds), 60)
     return f"{minutes:02}:{seconds:02}"
 
 
 def draw_hud(draw, game):
+    """
+    이 함수는 체력·층·시간·페널티를 담당하며, 상단 HUD 생성 때 사용된다.
+    하트 비율 마스크와 경고색, x2 문구를 그린다.
+    게임 진행 상태를 즉시 확인하기 위한 구성이다.
+    """
     draw.rectangle((0, 0, 239, 35), fill=INK)
     draw.line((0, 35, 239, 35), fill="#3a5666")
     hp_per_heart = MAX_HP // 5
@@ -63,6 +82,11 @@ def draw_hud(draw, game):
 
 
 def draw_facility(draw, facility, camera):
+    """
+    이 함수는 시설의 간판과 형태를 담당하며, 시설 배치 때 사용된다.
+    월드 좌표를 변환하고 종류·고장별 색상과 도형을 선택한다.
+    시설과 위험 요소를 시각적으로 구별하기 위한 구성이다.
+    """
     x = round(facility.x - camera)
     if not -45 <= x <= WIDTH + 45:
         return
@@ -91,6 +115,11 @@ def draw_facility(draw, facility, camera):
 
 
 def draw_player(draw, game):
+    """
+    이 함수는 플레이어 도형을 담당하며, 캐릭터 표시 때 사용된다.
+    방향·이동 거리·공중 여부로 눈과 다리 위치를 결정한다.
+    이동과 점프 상태를 시각적으로 표현하기 위한 구성이다.
+    """
     x = round(game.player_x - game.camera_x)
     y = round(game.feet_y) - PLAYER_HEIGHT
     half = PLAYER_WIDTH // 2
@@ -107,6 +136,11 @@ def draw_player(draw, game):
 
 
 def draw_station(draw, game):
+    """
+    이 함수는 역 배경·시설·가시·캐릭터·HUD를 담당하며, 플레이 또는 때설 메뉴 화면 생성 때 사용된다.
+    카메라 변환을 적용하고 배경부터 안내까지 순서대로 합성한다.
+    횡스크롤 게임 공간을 한 프레임으로 구성하기 위한 구성이다.
+    """
     camera = game.camera_x
     draw.rectangle((0, 36, 239, 185), fill=("#3a5860", "#415364", "#56777b")[game.floor])
     draw.rectangle((0, 49, 239, 57), fill=PANEL)
@@ -143,6 +177,11 @@ def draw_station(draw, game):
 
 
 def draw_options(draw, title, labels, selected, top, spacing):
+    """
+    이 함수는 선택 항목과 안내를 담당하며, 목록 표시 때 사용된다.
+    선택 인덱스에 강조 배경을 그려 항목을 배치한다.
+    현재 선택과 조작 방법을 표시하기 위한 구성이다.
+    """
     text(draw, 120, 28, title, MINT, LARGE)
     for index, label in enumerate(labels):
         y = top + index * spacing
@@ -153,6 +192,11 @@ def draw_options(draw, title, labels, selected, top, spacing):
 
 
 def render(game):
+    """
+    이 함수는 상태별 전체 화면을 담당하며, 프레임 이미지 요청 때 사용된다.
+    게임 상태에 맞는 그리기 함수를 호출하고 RGB 이미지를 반환한다.
+    규칙 상태를 변경하지 않고 출력용 프레임을 제공하기 위한 구성이다.
+    """
     image = Image.new("RGB", (WIDTH, HEIGHT), INK)
     draw = ImageDraw.Draw(image)
     state = game.state
